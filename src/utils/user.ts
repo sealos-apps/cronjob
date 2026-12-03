@@ -18,6 +18,11 @@ type KC = {
   }[];
 };
 
+export const useHasKubeConfig = () => {
+  const session = useUserStore((state) => state.session);
+  return Boolean(session?.kubeconfig || process.env.NEXT_PUBLIC_MOCK_USER);
+};
+
 export const getUserKubeConfig = () => {
   let kubeConfig: string =
     process.env.NODE_ENV === 'development' ? process.env.NEXT_PUBLIC_MOCK_USER || '' : '';

@@ -5,14 +5,13 @@ import { useJobStore } from '@/store/job';
 import { useLoading } from '@/hooks/useLoading';
 import { useState } from 'react';
 import { serviceSideProps } from '@/utils/i18n';
-import { useUserStore } from '@/store/user';
+import { useHasKubeConfig } from '@/utils/user';
 
 function Home() {
   const { jobList, setJobList } = useJobStore();
-  const session = useUserStore((state) => state.session);
   const { Loading } = useLoading();
   const [initialized, setInitialized] = useState(false);
-  const hasKubeConfig = Boolean(session?.kubeconfig || process.env.NEXT_PUBLIC_MOCK_USER);
+  const hasKubeConfig = useHasKubeConfig();
 
   const { refetch } = useQuery(['initCronJobList'], setJobList, {
     enabled: hasKubeConfig,

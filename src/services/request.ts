@@ -1,4 +1,6 @@
+import { useUserStore } from '@/store/user';
 import { getUserKubeConfig } from '@/utils/user';
+import { sealosApp } from '@labring/sealos-desktop-sdk/app';
 import axios, {
   AxiosHeaders,
   AxiosRequestConfig,
@@ -7,6 +9,10 @@ import axios, {
 } from 'axios';
 import type { ApiResp } from './kubernet';
 import { isApiResp } from './kubernet';
+
+interface RetriableAxiosRequestConfig extends InternalAxiosRequestConfig {
+  _retriedAfterAuthRefresh?: boolean;
+}
 
 const showStatus = (status: number) => {
   let message = '';
@@ -56,6 +62,65 @@ const request = axios.create({
   timeout: 60000
 });
 
+let inFlightSessionRefresh: Promise<string | null> | null = null;
+
+async function refreshSessionKubeconfig(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  if (!inFlightSessionRefresh) {
+    inFlightSessionRefresh = (async () => {
+      try {
+        const nextSession = await sealosApp?.getSession?.();
+        if (nextSession?.kubeconfig) {
+          useUserStore.getState().setSession(nextSession);
+          return nextSession.kubeconfig;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        inFlightSessionRefresh = null;
+      }
+    })();
+  }
+  return inFlightSessionRefresh;
+}
+
+function readAuthorizationHeader(config?: RetriableAxiosRequestConfig): string {
+  if (!config?.headers) return '';
+  if (typeof (config.headers as AxiosHeaders).get === 'function') {
+    const val = (config.headers as AxiosHeaders).get('Authorization');
+    return typeof val === 'string' ? val : '';
+  }
+  const raw =
+    (config.headers as Record<string, unknown>)['Authorization'] ??
+    (config.headers as Record<string, unknown>)['authorization'];
+  return typeof raw === 'string' ? raw : '';
+}
+
+function isUnauthorizedApiResp(apiResp: ApiResp & { error?: any }): boolean {
+  if (apiResp.code === 401) return true;
+  const err = apiResp.error;
+  if (!err || typeof err !== 'object') return err === 'unAuthorization';
+  const nestedCode = err.code ?? err.statusCode ?? err.body?.code ?? err.response?.statusCode;
+  return nestedCode === 401;
+}
+
+async function retryAfterAuthRefresh<T>(
+  config: RetriableAxiosRequestConfig | undefined,
+  onFallback: () => Promise<T>
+): Promise<T> {
+  if (!config || config._retriedAfterAuthRefresh) {
+    return onFallback();
+  }
+  const previousAuth = readAuthorizationHeader(config);
+  const nextKubeconfig = await refreshSessionKubeconfig();
+  if (!nextKubeconfig || (previousAuth && encodeURIComponent(nextKubeconfig) === previousAuth)) {
+    return onFallback();
+  }
+  config._retriedAfterAuthRefresh = true;
+  return request(config) as Promise<T>;
+}
+
 // request interceptor
 request.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
@@ -83,8 +148,18 @@ request.interceptors.request.use(
 
 // response interceptor
 request.interceptors.response.use(
-  (response: AxiosResponse) => {
+  async (response: AxiosResponse) => {
     const { status, data } = response;
+    const config = response.config as RetriableAxiosRequestConfig | undefined;
+
+    if (status === 401) {
+      return retryAfterAuthRefresh(config, () =>
+        Promise.reject(
+          status + ':' + showStatus(status) + ', ' + typeof data === 'string' ? data : String(data)
+        )
+      );
+    }
+
     if (status < 200 || status >= 300 || !isApiResp(data)) {
       return Promise.reject(
         status + ':' + showStatus(status) + ', ' + typeof data === 'string' ? data : String(data)
@@ -92,6 +167,9 @@ request.interceptors.response.use(
     }
 
     const apiResp = data as ApiResp;
+    if (isUnauthorizedApiResp(apiResp)) {
+      return retryAfterAuthRefresh(config, () => Promise.reject(apiResp));
+    }
     if (apiResp.code < 200 || apiResp.code >= 400) {
       return Promise.reject(apiResp);
     }
@@ -99,7 +177,14 @@ request.interceptors.response.use(
     response.data = apiResp.data;
     return response.data;
   },
-  (error: any) => {
+  async (error: any) => {
+    if (error?.response?.status === 401) {
+      const config = error.config as RetriableAxiosRequestConfig | undefined;
+      return retryAfterAuthRefresh(config, () => {
+        error.errMessage = 'Server abnormality, please contact the administrator!';
+        return Promise.reject(error);
+      });
+    }
     if (axios.isCancel(error)) {
       return Promise.reject('cancel request' + String(error));
     } else {
@@ -108,6 +193,8 @@ request.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+export { request };
 
 export function GET<T = any>(
   url: string,
