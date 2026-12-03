@@ -10,6 +10,7 @@ import type { YamlItemType } from '@/types';
 import { CronJobEditType } from '@/types/job';
 import { serviceSideProps } from '@/utils/i18n';
 import { json2CronJob } from '@/utils/json2Yaml';
+import { useHasKubeConfig } from '@/utils/user';
 import { Box, Flex } from '@chakra-ui/react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'next-i18next';
@@ -41,6 +42,7 @@ const EditApp = ({ jobName, tabType }: { jobName?: string; tabType?: 'form' | 'y
   const isEdit = useMemo(() => !!jobName, [jobName]);
   const qaMode = isEdit ? 'update' : 'create';
   const config = useClientAppConfig();
+  const hasKubeConfig = useHasKubeConfig();
 
   const { openConfirm, ConfirmChild } = useConfirm({
     content: t(applyMessage),
@@ -169,7 +171,7 @@ const EditApp = ({ jobName, tabType }: { jobName?: string; tabType?: 'form' | 'y
   );
 
   useQuery(
-    ['initJobDetail'],
+    ['initJobDetail', jobName],
     () => {
       if (!jobName) {
         setYamlList([
@@ -183,6 +185,7 @@ const EditApp = ({ jobName, tabType }: { jobName?: string; tabType?: 'form' | 'y
       return loadJobDetail(jobName);
     },
     {
+      enabled: !jobName || hasKubeConfig,
       onSuccess(res) {
         if (!res) return;
         formHook.reset(res);

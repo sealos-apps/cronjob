@@ -4,9 +4,10 @@ import { useToast } from '@/hooks/useToast';
 import { useGlobalStore } from '@/store/global';
 import { useJobStore } from '@/store/job';
 import { serviceSideProps } from '@/utils/i18n';
+import { useHasKubeConfig } from '@/utils/user';
 import { Box, Flex } from '@chakra-ui/react';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState } from 'react';
 import AppBaseInfo from './components/AppBaseInfo';
 import AppMainInfo from './components/AppMainInfo';
 import Header from './components/Header';
@@ -16,6 +17,7 @@ export default function DetailPage({ appName }: { appName: string }) {
   const { toast } = useToast();
   const { Loading } = useLoading();
   const { JobDetail, loadJobDetail } = useJobStore();
+  const hasKubeConfig = useHasKubeConfig();
   const [showSlider, setShowSlider] = useState(false);
   const isLargeScreen = useMemo(() => screenWidth > 1280, [screenWidth]);
 
@@ -24,6 +26,7 @@ export default function DetailPage({ appName }: { appName: string }) {
     isLoading,
     refetch: refetchPods
   } = useQuery(['getJobListEventsAndLogs', appName], () => getJobListEventsAndLogs(appName), {
+    enabled: hasKubeConfig && Boolean(appName),
     onError(err) {
       console.log(err);
     },
@@ -37,6 +40,7 @@ export default function DetailPage({ appName }: { appName: string }) {
       return loadJobDetail(appName);
     },
     {
+      enabled: hasKubeConfig && Boolean(appName),
       onError(err) {
         toast({
           title: String(err),
