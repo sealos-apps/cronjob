@@ -9,6 +9,7 @@ import type { QueryType } from '@/types';
 import { CronJobEditType } from '@/types/job';
 import { sliderNumber2MarkList } from '@/utils/adapt';
 import { obj2Query } from '@/utils/tools';
+import { useHasKubeConfig } from '@/utils/user';
 import { validateJobName } from '@/utils/validate';
 import {
   Box,
@@ -45,7 +46,10 @@ const Form = ({ formHook }: { formHook: UseFormReturn<CronJobEditType, any> }) =
   const router = useRouter();
   const { name } = router.query as QueryType;
   const isEdit = useMemo(() => !!name, [name]);
-  const { data: launchpadApps, refetch } = useQuery(['getLaunchpadApps'], getMyApps);
+  const hasKubeConfig = useHasKubeConfig();
+  const { data: launchpadApps, refetch } = useQuery(['getLaunchpadApps'], getMyApps, {
+    enabled: hasKubeConfig
+  });
   const { isOpen: isEditEnvs, onOpen: onOpenEditEnvs, onClose: onCloseEditEnvs } = useDisclosure();
 
   const {
