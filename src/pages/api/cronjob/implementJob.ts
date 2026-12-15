@@ -16,6 +16,10 @@ export default withErrorHandler(async function handler(req: NextApiRequest, res:
   if (!cronJob.body) {
     throw new Error('CronJob not found');
   }
+  const cronJobUid = cronJob.body.metadata?.uid;
+  if (!cronJobUid) {
+    throw new Error('CronJob UID not found');
+  }
 
   const jobSpec = cronJob.body.spec?.jobTemplate.spec;
   if (jobSpec?.template?.spec?.serviceAccountName === LAUNCHPAD_CRONJOB_SERVICE_ACCOUNT) {
@@ -27,7 +31,15 @@ export default withErrorHandler(async function handler(req: NextApiRequest, res:
       namespace: namespace,
       annotations: {
         'cronjob.kubernetes.io/instantiate': 'manual'
-      }
+      },
+      ownerReferences: [
+        {
+          apiVersion: 'batch/v1',
+          kind: 'CronJob',
+          name: cronJob.body.metadata?.name || jobName,
+          uid: cronJobUid
+        }
+      ]
     },
     spec: jobSpec
   };
