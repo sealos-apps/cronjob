@@ -1,10 +1,13 @@
 name: Build Images
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       version:
-        description: 'Build version, supports sha-* or v*; empty uses current commit sha.'
+        description: 'Manual build version, supports sha-* or v* only from refs/heads/main; empty uses current commit sha.'
         required: false
         type: string
 

@@ -33,6 +33,14 @@ fi
 
 require_text "${BUILD_WORKFLOW}" "Reject manual builds outside main"
 require_text "${BUILD_WORKFLOW}" "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'"
+require_text "${BUILD_WORKFLOW}" "  push:"
+require_text "${BUILD_WORKFLOW}" "      - main"
+require_text "${BUILD_WORKFLOW}" "  workflow_dispatch:"
+require_text "${BUILD_WORKFLOW}" "supports sha-* or v* only from refs/heads/main"
+require_text "${BUILD_WORKFLOW}" "RAW_VERSION=\"\${{ github.event.inputs.version || '' }}\""
+require_text "${BUILD_WORKFLOW}" 'RAW_VERSION="sha-$(echo "${GITHUB_SHA}" | cut -c1-7)"'
+require_text "${BUILD_WORKFLOW}" 'OSS_TAG="main-${INPUT_SHA}"'
+require_text "${BUILD_WORKFLOW}" 'OSS_PREFIX="ci/main/${INPUT_SHA}"'
 
 for workflow in "${BUILD_WORKFLOW}" "${RELEASE_WORKFLOW}"; do
   require_text "${workflow}" "docker buildx imagetools inspect"
