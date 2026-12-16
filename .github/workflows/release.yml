@@ -27,7 +27,26 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ github.ref_name }}
-          fetch-depth: 1
+          fetch-depth: 0
+
+      - name: Verify release tag belongs to main
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          TAG_COMMIT="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          EVENT_COMMIT="$(git rev-parse --verify "${EVENT_SHA}^{commit}")"
+          if [[ "${TAG_COMMIT}" != "${EVENT_COMMIT}" ]]; then
+            echo "${RELEASE_TAG} does not resolve to the release event commit." >&2
+            echo "tag=${TAG_COMMIT} event=${EVENT_COMMIT}" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${TAG_COMMIT}" refs/remotes/origin/main; then
+            echo "${RELEASE_TAG} targets ${TAG_COMMIT}, which is not in main history." >&2
+            exit 1
+          fi
 
       - name: Prepare release variables
         id: vars
@@ -134,6 +153,14 @@ jobs:
             --tag "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-arm64"
+          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}")"
+          printf '%s\n' "${INSPECT_OUTPUT}"
+          for PLATFORM in linux/amd64 linux/arm64; do
+            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+              echo "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG} is missing ${PLATFORM}." >&2
+              exit 1
+            fi
+          done
 
       - name: Update latest tag
         if: ${{ needs.prepare.outputs.is_prerelease == 'false' }}
@@ -150,6 +177,14 @@ jobs:
             --tag "${GHCR_RUNTIME_IMAGE}:latest" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-arm64"
+          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_RUNTIME_IMAGE}:latest")"
+          printf '%s\n' "${INSPECT_OUTPUT}"
+          for PLATFORM in linux/amd64 linux/arm64; do
+            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+              echo "${GHCR_RUNTIME_IMAGE}:latest is missing ${PLATFORM}." >&2
+              exit 1
+            fi
+          done
 
   cluster-build:
     name: Build Cluster Image (${{ matrix.arch }})
@@ -248,6 +283,14 @@ jobs:
             --tag "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-arm64"
+          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}")"
+          printf '%s\n' "${INSPECT_OUTPUT}"
+          for PLATFORM in linux/amd64 linux/arm64; do
+            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+              echo "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG} is missing ${PLATFORM}." >&2
+              exit 1
+            fi
+          done
 
       - name: Update latest tag
         if: ${{ needs.prepare.outputs.is_prerelease == 'false' }}
@@ -264,6 +307,14 @@ jobs:
             --tag "${GHCR_SEALOS_IMAGE}:latest" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-arm64"
+          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_SEALOS_IMAGE}:latest")"
+          printf '%s\n' "${INSPECT_OUTPUT}"
+          for PLATFORM in linux/amd64 linux/arm64; do
+            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+              echo "${GHCR_SEALOS_IMAGE}:latest is missing ${PLATFORM}." >&2
+              exit 1
+            fi
+          done
 
   ensure-github-release:
     needs: [prepare, runtime-manifest, cluster-manifest]
@@ -353,6 +404,8 @@ jobs:
           sudo HOME=/root sealos save -o "${TAR_NAME}" "${IMAGE_REF}"
           sudo HOME=/root sealos rmi "${IMAGE_REF}"
           md5sum "${TAR_NAME}" > "${TAR_NAME}.md5"
+          test -s "${TAR_NAME}"
+          test -s "${TAR_NAME}.md5"
           cat "${TAR_NAME}.md5"
 
       - name: Upload sealos package
@@ -397,13 +450,41 @@ jobs:
           OSS_PREFIX="${{ needs.prepare.outputs.oss_prefix }}"
           TAR_NAME="release-assets/cronjob-cluster-${RELEASE_TAG}-${ARCH}.tar"
           OSS_TAR_NAME="cronjob-cluster-${RELEASE_TAG}-${ARCH}.tar"
+          OSS_TAR_URI="oss://${{ vars.OSS_BUCKET }}/${OSS_PREFIX}/${OSS_TAR_NAME}"
+          OSS_MD5_URI="${OSS_TAR_URI}.md5"
+
+          test -s "${TAR_NAME}"
+          test -s "${TAR_NAME}.md5"
           ossutil64 cp -f -e "${{ secrets.OSS_ENDPOINT }}" \
             -i "${{ secrets.OSS_ACCESS_KEY_ID }}" \
             -k "${{ secrets.OSS_ACCESS_KEY_SECRET }}" \
             "${TAR_NAME}" \
-            "oss://${{ vars.OSS_BUCKET }}/${OSS_PREFIX}/${OSS_TAR_NAME}"
+            "${OSS_TAR_URI}"
           ossutil64 cp -f -e "${{ secrets.OSS_ENDPOINT }}" \
             -i "${{ secrets.OSS_ACCESS_KEY_ID }}" \
             -k "${{ secrets.OSS_ACCESS_KEY_SECRET }}" \
             "${TAR_NAME}.md5" \
-            "oss://${{ vars.OSS_BUCKET }}/${OSS_PREFIX}/${OSS_TAR_NAME}.md5"
+            "${OSS_MD5_URI}"
+
+          VERIFY_DIR="$(mktemp -d)"
+          trap 'rm -rf "${VERIFY_DIR}"' EXIT
+          ossutil64 stat -e "${{ secrets.OSS_ENDPOINT }}" \
+            -i "${{ secrets.OSS_ACCESS_KEY_ID }}" \
+            -k "${{ secrets.OSS_ACCESS_KEY_SECRET }}" \
+            "${OSS_TAR_URI}"
+          ossutil64 stat -e "${{ secrets.OSS_ENDPOINT }}" \
+            -i "${{ secrets.OSS_ACCESS_KEY_ID }}" \
+            -k "${{ secrets.OSS_ACCESS_KEY_SECRET }}" \
+            "${OSS_MD5_URI}"
+          ossutil64 cp -f -e "${{ secrets.OSS_ENDPOINT }}" \
+            -i "${{ secrets.OSS_ACCESS_KEY_ID }}" \
+            -k "${{ secrets.OSS_ACCESS_KEY_SECRET }}" \
+            "${OSS_MD5_URI}" "${VERIFY_DIR}/package.md5"
+          ossutil64 cp -f -e "${{ secrets.OSS_ENDPOINT }}" \
+            -i "${{ secrets.OSS_ACCESS_KEY_ID }}" \
+            -k "${{ secrets.OSS_ACCESS_KEY_SECRET }}" \
+            "${OSS_TAR_URI}" "${VERIFY_DIR}/package"
+          cmp -s "${TAR_NAME}.md5" "${VERIFY_DIR}/package.md5"
+          EXPECTED_MD5="$(awk '{ print $1; exit }' "${TAR_NAME}.md5")"
+          ACTUAL_MD5="$(md5sum "${VERIFY_DIR}/package" | awk '{ print $1 }')"
+          test "${EXPECTED_MD5}" = "${ACTUAL_MD5}"

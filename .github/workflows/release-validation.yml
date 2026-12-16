@@ -1,0 +1,21 @@
+name: Cloud Release Validation
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Cloud Release Contracts
+    runs-on: namespace-profile-sealos-apps-amd64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run workflow contract checks
+        run: bash .github/workflows/tests/cloud-release-workflow.test.sh
