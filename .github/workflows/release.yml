@@ -153,10 +153,12 @@ jobs:
             --tag "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-arm64"
-          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}")"
-          printf '%s\n' "${INSPECT_OUTPUT}"
+          PLATFORM_OUTPUT="$(docker buildx imagetools inspect \
+            --format '{{range .Manifest.Manifests}}{{printf "%s/%s\n" .Platform.OS .Platform.Architecture}}{{end}}' \
+            "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}")"
+          printf '%s\n' "${PLATFORM_OUTPUT}"
           for PLATFORM in linux/amd64 linux/arm64; do
-            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+            if ! grep -Fxq "${PLATFORM}" <<<"${PLATFORM_OUTPUT}"; then
               echo "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG} is missing ${PLATFORM}." >&2
               exit 1
             fi
@@ -177,10 +179,12 @@ jobs:
             --tag "${GHCR_RUNTIME_IMAGE}:latest" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_RUNTIME_IMAGE}:${RELEASE_TAG}-arm64"
-          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_RUNTIME_IMAGE}:latest")"
-          printf '%s\n' "${INSPECT_OUTPUT}"
+          PLATFORM_OUTPUT="$(docker buildx imagetools inspect \
+            --format '{{range .Manifest.Manifests}}{{printf "%s/%s\n" .Platform.OS .Platform.Architecture}}{{end}}' \
+            "${GHCR_RUNTIME_IMAGE}:latest")"
+          printf '%s\n' "${PLATFORM_OUTPUT}"
           for PLATFORM in linux/amd64 linux/arm64; do
-            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+            if ! grep -Fxq "${PLATFORM}" <<<"${PLATFORM_OUTPUT}"; then
               echo "${GHCR_RUNTIME_IMAGE}:latest is missing ${PLATFORM}." >&2
               exit 1
             fi
@@ -283,10 +287,12 @@ jobs:
             --tag "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-arm64"
-          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}")"
-          printf '%s\n' "${INSPECT_OUTPUT}"
+          PLATFORM_OUTPUT="$(docker buildx imagetools inspect \
+            --format '{{range .Manifest.Manifests}}{{printf "%s/%s\n" .Platform.OS .Platform.Architecture}}{{end}}' \
+            "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}")"
+          printf '%s\n' "${PLATFORM_OUTPUT}"
           for PLATFORM in linux/amd64 linux/arm64; do
-            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+            if ! grep -Fxq "${PLATFORM}" <<<"${PLATFORM_OUTPUT}"; then
               echo "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG} is missing ${PLATFORM}." >&2
               exit 1
             fi
@@ -307,10 +313,12 @@ jobs:
             --tag "${GHCR_SEALOS_IMAGE}:latest" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-amd64" \
             "${GHCR_SEALOS_IMAGE}:${RELEASE_TAG}-arm64"
-          INSPECT_OUTPUT="$(docker buildx imagetools inspect "${GHCR_SEALOS_IMAGE}:latest")"
-          printf '%s\n' "${INSPECT_OUTPUT}"
+          PLATFORM_OUTPUT="$(docker buildx imagetools inspect \
+            --format '{{range .Manifest.Manifests}}{{printf "%s/%s\n" .Platform.OS .Platform.Architecture}}{{end}}' \
+            "${GHCR_SEALOS_IMAGE}:latest")"
+          printf '%s\n' "${PLATFORM_OUTPUT}"
           for PLATFORM in linux/amd64 linux/arm64; do
-            if ! grep -Fq "Platform: ${PLATFORM}" <<<"${INSPECT_OUTPUT}"; then
+            if ! grep -Fxq "${PLATFORM}" <<<"${PLATFORM_OUTPUT}"; then
               echo "${GHCR_SEALOS_IMAGE}:latest is missing ${PLATFORM}." >&2
               exit 1
             fi
