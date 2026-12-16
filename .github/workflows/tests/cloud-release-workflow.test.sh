@@ -44,8 +44,12 @@ require_text "${BUILD_WORKFLOW}" 'OSS_PREFIX="ci/main/${INPUT_SHA}"'
 
 for workflow in "${BUILD_WORKFLOW}" "${RELEASE_WORKFLOW}"; do
   require_text "${workflow}" "docker buildx imagetools inspect"
+  require_text "${workflow}" "--format '{{range .Manifest.Manifests}}{{printf \"%s/%s\\n\" .Platform.OS .Platform.Architecture}}{{end}}'"
   require_text "${workflow}" "for PLATFORM in linux/amd64 linux/arm64"
-  require_text "${workflow}" 'Platform: ${PLATFORM}'
+  require_text "${workflow}" 'grep -Fxq "${PLATFORM}" <<<"${PLATFORM_OUTPUT}"'
+  if grep -Fq 'Platform: ${PLATFORM}' "${workflow}"; then
+    fail "legacy human-format platform check must not be used in ${workflow#"${REPO_ROOT}/"}"
+  fi
   require_text "${workflow}" "ossutil64 stat"
   require_text "${workflow}" "cmp -s"
 done
